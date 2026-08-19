@@ -1,0 +1,1396 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Калькулятор-планировщик зарплаты</title>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50:  '#eef2ff', 100: '#e0e7ff', 200: '#c7d2fe', 300: '#a5b4fc',
+              400: '#818cf8', 500: '#6366f1', 600: '#4f46e5', 700: '#4338ca',
+              800: '#3730a3', 900: '#312e81',
+            }
+          },
+          boxShadow: {
+            'soft': '0 2px 8px -2px rgba(15,23,42,0.06), 0 8px 24px -4px rgba(15,23,42,0.08)',
+            'card': '0 1px 2px rgba(15,23,42,0.04), 0 8px 24px -6px rgba(15,23,42,0.1), 0 20px 48px -12px rgba(15,23,42,0.12)',
+            'glow': '0 0 0 1px rgba(99,102,241,0.12), 0 4px 16px -2px rgba(99,102,241,0.2), 0 12px 32px -6px rgba(99,102,241,0.18)',
+            'glow-pink': '0 0 0 1px rgba(244,63,94,0.12), 0 4px 16px -2px rgba(244,63,94,0.18), 0 12px 32px -6px rgba(244,63,94,0.15)',
+            'glow-emerald': '0 0 0 1px rgba(16,185,129,0.12), 0 4px 16px -2px rgba(16,185,129,0.2), 0 12px 32px -6px rgba(16,185,129,0.15)',
+            'glow-amber': '0 0 0 1px rgba(245,158,11,0.12), 0 4px 16px -2px rgba(245,158,11,0.2), 0 12px 32px -6px rgba(245,158,11,0.15)',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background:
+        radial-gradient(ellipse 100% 70% at 50% -15%, rgba(139, 92, 246, 0.45), transparent 55%),
+        radial-gradient(ellipse 60% 50% at 90% 90%, rgba(79, 70, 229, 0.2), transparent 50%),
+        linear-gradient(165deg, #4c1d95 0%, #2e1065 25%, #1e1b4b 50%, #0c0a14 80%, #000000 100%);
+      min-height: 100vh;
+      color: #e2e8f0;
+    }
+    html.dark body {
+      background:
+        radial-gradient(ellipse 100% 70% at 50% -15%, rgba(139, 92, 246, 0.5), transparent 55%),
+        radial-gradient(ellipse 60% 50% at 90% 90%, rgba(79, 70, 229, 0.22), transparent 50%),
+        linear-gradient(165deg, #4c1d95 0%, #2e1065 25%, #1e1b4b 50%, #0c0a14 80%, #000000 100%);
+    }
+    .fade-in { animation: fadeIn 0.35s ease-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    input[type=number] { -moz-appearance: textfield; }
+    input[type=month], input[type=date] {
+      max-width: 100% !important; min-width: 0 !important; width: 100% !important;
+      box-sizing: border-box !important; -webkit-appearance: none; appearance: none;
+    }
+    .input-field:focus { box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.22), 0 2px 8px -2px rgba(99,102,241,0.15); }
+    .dark .input-field:focus { box-shadow: 0 0 0 3px rgba(129, 140, 248, 0.28), 0 2px 8px -2px rgba(99,102,241,0.2); }
+    .bar-fill { transition: width 0.6s cubic-bezier(0.34, 1.56, 0.64, 1); }
+    .card-lift { transition: transform 0.25s ease, box-shadow 0.25s ease; }
+    .card-lift:hover { transform: translateY(-3px); }
+
+    /* Main cards */
+    .main-card {
+      background: rgba(255,255,255,0.92);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255,255,255,0.7);
+      box-shadow:
+        0 1px 2px rgba(15,23,42,0.04),
+        0 8px 24px -6px rgba(15,23,42,0.08),
+        0 24px 48px -12px rgba(15,23,42,0.1);
+    }
+    .dark .main-card {
+      background: rgba(30, 41, 59, 0.85);
+      border-color: rgba(71, 85, 105, 0.5);
+      box-shadow:
+        0 1px 2px rgba(0,0,0,0.2),
+        0 8px 28px -6px rgba(0,0,0,0.35),
+        0 24px 48px -12px rgba(0,0,0,0.4);
+    }
+
+    .tab-btn { transition: all 0.25s ease; }
+    .tab-btn.active {
+      background: linear-gradient(145deg, #818cf8 0%, #6366f1 40%, #4f46e5 100%);
+      color: white;
+      box-shadow:
+        0 1px 0 rgba(255,255,255,0.2) inset,
+        0 4px 14px -2px rgba(99, 102, 241, 0.5),
+        0 8px 24px -6px rgba(79, 70, 229, 0.35);
+    }
+    .tab-btn:not(.active) { background: transparent; color: #64748b; }
+    .dark .tab-btn:not(.active) { color: #94a3b8; }
+    .tab-btn:not(.active):hover { background: rgba(99, 102, 241, 0.1); color: #4f46e5; }
+
+    .section-title {
+      display: flex; align-items: center; justify-content: center; gap: 0.75rem;
+      margin: 0 auto 1.5rem; padding: 0.7rem 1.4rem; max-width: max-content;
+      border-radius: 1rem;
+      border: 1px solid rgba(99, 102, 241, 0.22);
+      background: linear-gradient(145deg, rgba(99,102,241,0.1) 0%, rgba(99,102,241,0.04) 100%);
+      box-shadow:
+        0 1px 0 rgba(255,255,255,0.5) inset,
+        0 2px 8px -2px rgba(99, 102, 241, 0.18),
+        0 6px 16px -4px rgba(99, 102, 241, 0.1);
+    }
+    .dark .section-title {
+      border-color: rgba(129, 140, 248, 0.28);
+      background: linear-gradient(145deg, rgba(99,102,241,0.18) 0%, rgba(99,102,241,0.08) 100%);
+      box-shadow:
+        0 1px 0 rgba(255,255,255,0.06) inset,
+        0 2px 10px -2px rgba(0,0,0,0.4),
+        0 6px 16px -4px rgba(99,102,241,0.15);
+    }
+    .section-title .num {
+      width: 1.75rem; height: 1.75rem; border-radius: 0.5rem;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 0.75rem; font-weight: 700; color: #fff; flex-shrink: 0;
+      background: linear-gradient(145deg, #818cf8 0%, #6366f1 50%, #4f46e5 100%);
+      box-shadow:
+        0 1px 0 rgba(255,255,255,0.25) inset,
+        0 2px 8px -1px rgba(99, 102, 241, 0.5);
+    }
+    .section-title .label { font-size: 0.95rem; font-weight: 700; letter-spacing: -0.01em; color: #1e293b; }
+    .dark .section-title .label { color: #f1f5f9; }
+
+    .section-title.emerald {
+      border-color: rgba(16,185,129,0.28);
+      background: linear-gradient(145deg, rgba(16,185,129,0.12) 0%, rgba(16,185,129,0.04) 100%);
+      box-shadow: 0 1px 0 rgba(255,255,255,0.4) inset, 0 2px 8px -2px rgba(16,185,129,0.2), 0 6px 16px -4px rgba(16,185,129,0.1);
+    }
+    .dark .section-title.emerald {
+      border-color: rgba(52,211,153,0.3);
+      background: linear-gradient(145deg, rgba(16,185,129,0.18) 0%, rgba(16,185,129,0.08) 100%);
+    }
+    .section-title.emerald .num {
+      background: linear-gradient(145deg, #34d399 0%, #10b981 50%, #0d9488 100%);
+      box-shadow: 0 1px 0 rgba(255,255,255,0.25) inset, 0 2px 8px -1px rgba(16,185,129,0.5);
+    }
+
+    .section-title.amber {
+      border-color: rgba(245,158,11,0.28);
+      background: linear-gradient(145deg, rgba(245,158,11,0.12) 0%, rgba(245,158,11,0.04) 100%);
+      box-shadow: 0 1px 0 rgba(255,255,255,0.4) inset, 0 2px 8px -2px rgba(245,158,11,0.2), 0 6px 16px -4px rgba(245,158,11,0.1);
+    }
+    .dark .section-title.amber {
+      border-color: rgba(251,191,36,0.3);
+      background: linear-gradient(145deg, rgba(245,158,11,0.18) 0%, rgba(245,158,11,0.08) 100%);
+    }
+    .section-title.amber .num {
+      background: linear-gradient(145deg, #fbbf24 0%, #f59e0b 50%, #ea580c 100%);
+      box-shadow: 0 1px 0 rgba(255,255,255,0.25) inset, 0 2px 8px -1px rgba(245,158,11,0.5);
+    }
+
+    .section-title.teal {
+      border-color: rgba(20,184,166,0.28);
+      background: linear-gradient(145deg, rgba(20,184,166,0.12) 0%, rgba(20,184,166,0.04) 100%);
+      box-shadow: 0 1px 0 rgba(255,255,255,0.4) inset, 0 2px 8px -2px rgba(20,184,166,0.2), 0 6px 16px -4px rgba(20,184,166,0.1);
+    }
+    .dark .section-title.teal {
+      border-color: rgba(45,212,191,0.3);
+      background: linear-gradient(145deg, rgba(20,184,166,0.18) 0%, rgba(20,184,166,0.08) 100%);
+    }
+    .section-title.teal .num {
+      background: linear-gradient(145deg, #2dd4bf 0%, #14b8a6 50%, #0891b2 100%);
+      box-shadow: 0 1px 0 rgba(255,255,255,0.25) inset, 0 2px 8px -1px rgba(20,184,166,0.5);
+    }
+
+    /* Gradient metric cards */
+    .grad-brand {
+      background: linear-gradient(145deg, #818cf8 0%, #6366f1 45%, #4338ca 100%);
+      box-shadow: 0 1px 0 rgba(255,255,255,0.2) inset, 0 4px 16px -2px rgba(99,102,241,0.35), 0 12px 32px -6px rgba(67,56,202,0.25);
+    }
+    .grad-rose {
+      background: linear-gradient(145deg, #fb7185 0%, #f43f5e 45%, #e11d48 100%);
+      box-shadow: 0 1px 0 rgba(255,255,255,0.2) inset, 0 4px 16px -2px rgba(244,63,94,0.3), 0 12px 32px -6px rgba(225,29,72,0.22);
+    }
+    .grad-emerald {
+      background: linear-gradient(145deg, #34d399 0%, #10b981 45%, #0d9488 100%);
+      box-shadow: 0 1px 0 rgba(255,255,255,0.2) inset, 0 4px 16px -2px rgba(16,185,129,0.3), 0 12px 32px -6px rgba(13,148,136,0.22);
+    }
+    .grad-amber {
+      background: linear-gradient(145deg, #fbbf24 0%, #f59e0b 45%, #ea580c 100%);
+      box-shadow: 0 1px 0 rgba(255,255,255,0.2) inset, 0 4px 16px -2px rgba(245,158,11,0.3), 0 12px 32px -6px rgba(234,88,12,0.22);
+    }
+  </style>
+</head>
+<body class="text-slate-800 dark:text-slate-100 min-h-screen transition-colors duration-300">
+
+  <!-- ========== AUTH / FAMILY GATE ========== -->
+  <div id="authGate" class="fixed inset-0 z-50 flex items-center justify-center p-4" style="background: linear-gradient(165deg, #4c1d95 0%, #1e1b4b 50%, #000 100%);">
+    <div class="w-full max-w-md main-card rounded-3xl p-6 sm:p-8">
+      <div class="text-center mb-6">
+        <div class="text-xs font-semibold text-violet-300/80 uppercase tracking-wider mb-2">Совместный бюджет</div>
+        <h1 class="text-2xl font-extrabold text-white">Вход</h1>
+        <p class="text-sm text-slate-400 mt-2">Общий доступ для вас двоих · синхронизация и офлайн</p>
+      </div>
+
+      <div id="authError" class="hidden mb-4 p-3 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-200 text-sm"></div>
+      <div id="authStatus" class="hidden mb-4 p-3 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-200 text-sm"></div>
+
+      <!-- Login / Register -->
+      <div id="authForm">
+        <div class="space-y-3 mb-4">
+          <div>
+            <label class="text-xs font-semibold text-slate-400 mb-1 block">Email</label>
+            <input type="email" id="authEmail" placeholder="you@email.com" class="w-full px-4 py-3 rounded-2xl border-2 border-slate-600 bg-slate-900/60 text-white focus:border-brand-500 focus:outline-none text-sm">
+          </div>
+          <div>
+            <label class="text-xs font-semibold text-slate-400 mb-1 block">Пароль (мин. 6 символов)</label>
+            <input type="password" id="authPassword" placeholder="••••••••" class="w-full px-4 py-3 rounded-2xl border-2 border-slate-600 bg-slate-900/60 text-white focus:border-brand-500 focus:outline-none text-sm">
+          </div>
+        </div>
+        <div class="flex gap-2 mb-4">
+          <button id="btnLogin" class="flex-1 py-3 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-sm transition">Войти</button>
+          <button id="btnRegister" class="flex-1 py-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-bold text-sm transition">Регистрация</button>
+        </div>
+        <p class="text-xs text-slate-500 text-center">После входа создайте семью или введите код партнёра</p>
+      </div>
+
+      <!-- Family setup (after login) -->
+      <div id="familyForm" class="hidden">
+        <p class="text-sm text-slate-300 mb-4 text-center">Вы вошли как <span id="authUserEmail" class="font-semibold text-white"></span></p>
+        <button id="btnCreateFamily" class="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-sm transition mb-3">Создать общий бюджет</button>
+        <div class="relative my-4 text-center text-xs text-slate-500">или</div>
+        <div class="space-y-3">
+          <div>
+            <label class="text-xs font-semibold text-slate-400 mb-1 block">Код семьи от партнёра</label>
+            <input type="text" id="familyCodeInput" placeholder="Например: A7K2M9" maxlength="8" class="w-full px-4 py-3 rounded-2xl border-2 border-slate-600 bg-slate-900/60 text-white focus:border-brand-500 focus:outline-none text-sm uppercase tracking-widest text-center font-bold">
+          </div>
+          <button id="btnJoinFamily" class="w-full py-3 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-sm transition">Присоединиться</button>
+        </div>
+        <button id="btnLogout" class="w-full mt-4 py-2 text-sm text-slate-400 hover:text-white transition">Выйти</button>
+      </div>
+
+      <!-- Show code after create -->
+      <div id="familyCreated" class="hidden text-center">
+        <p class="text-sm text-slate-300 mb-2">Бюджет создан. Передай этот код партнёру:</p>
+        <div id="familyCodeDisplay" class="text-3xl font-extrabold tracking-[0.2em] text-white my-4 py-4 rounded-2xl bg-slate-900/80 border border-violet-500/40"></div>
+        <p class="text-xs text-slate-500 mb-4">Код также будет в настройках приложения</p>
+        <button id="btnEnterApp" class="w-full py-3 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-sm transition">Перейти в приложение</button>
+      </div>
+
+      <p id="firebaseConfigHint" class="mt-6 text-xs text-amber-300/90 text-center hidden">⚠️ Вставь свой Firebase config в код файла (см. инструкцию)</p>
+    </div>
+  </div>
+
+  <div class="max-w-3xl mx-auto px-4 py-8 sm:py-12">
+
+    <!-- Header: lifetime balance -->
+    <div class="flex items-center justify-between gap-4 mb-6">
+      <div class="min-w-0">
+        <div class="text-xs font-medium text-violet-300/70 tracking-wide mb-0.5">Накоплено за всё время</div>
+        <div id="headerLifetimeTotal" class="text-2xl sm:text-3xl font-bold text-white tracking-tight tabular-nums">0 zł</div>
+      </div>
+      <button id="themeToggle" class="shrink-0 p-3 rounded-2xl bg-white/80 dark:bg-slate-800/80 backdrop-blur border border-slate-200/80 dark:border-slate-700 shadow-soft hover:shadow-card transition-all duration-200" title="Сменить тему">
+        <svg id="sunIcon" class="w-5 h-5 hidden dark:block text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+        <svg id="moonIcon" class="w-5 h-5 block dark:hidden text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+      </button>
+    </div>
+
+    <!-- Tabs -->
+    <div class="flex p-1.5 rounded-2xl bg-white/70 dark:bg-slate-800/70 backdrop-blur border border-slate-200/60 dark:border-slate-700/60 shadow-soft mb-8">
+      <button id="tabCalc" class="tab-btn active flex-1 py-3 px-2 sm:px-4 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+        Вычисление
+      </button>
+      <button id="tabPlan" class="tab-btn flex-1 py-3 px-2 sm:px-4 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
+        Планировка
+      </button>
+      <button id="tabHistory" class="tab-btn flex-1 py-3 px-2 sm:px-4 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        История
+      </button>
+    </div>
+
+    <!-- ==================== PAGE: CALCULATION ==================== -->
+    <div id="pageCalc">
+      <div class="main-card rounded-3xl p-5 sm:p-8 mb-8 overflow-hidden">
+        <div class="section-title">
+          <span class="num">1</span>
+          <span class="label">Расчёт</span>
+        </div>
+        <div class="space-y-5 mb-7">
+          <div class="overflow-hidden">
+            <label class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-2">Месяц</label>
+            <input type="month" id="month" class="input-field block w-full px-4 py-3 rounded-2xl border-2 border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/60 focus:border-brand-500 focus:outline-none transition font-medium">
+          </div>
+          <div>
+            <label class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-2">Зарплата (zł)</label>
+            <div class="grid grid-cols-2 gap-4">
+              <div class="min-w-0">
+                <input type="number" id="mySalary" min="0" step="100" placeholder="0" class="input-field w-full px-4 py-3.5 rounded-2xl border-2 border-brand-200 dark:border-brand-800 bg-brand-50/50 dark:bg-brand-950/40 focus:border-brand-500 focus:outline-none transition text-center text-lg font-bold text-brand-700 dark:text-brand-300">
+                <div class="text-center mt-2.5"><span class="inline-flex px-3 py-1 rounded-full bg-brand-100 dark:bg-brand-900/60 text-brand-700 dark:text-brand-300 text-sm font-bold">Игорь</span></div>
+              </div>
+              <div class="min-w-0">
+                <input type="number" id="herSalary" min="0" step="100" placeholder="0" class="input-field w-full px-4 py-3.5 rounded-2xl border-2 border-rose-200 dark:border-rose-900 bg-rose-50/50 dark:bg-rose-950/30 focus:border-rose-500 focus:outline-none transition text-center text-lg font-bold text-rose-600 dark:text-rose-400">
+                <div class="text-center mt-2.5"><span class="inline-flex px-3 py-1 rounded-full bg-rose-100 dark:bg-rose-900/50 text-rose-600 dark:text-rose-400 text-sm font-bold">Ирочка</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div>
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-sm font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider">Категории расходов</h3>
+            <button id="addCategory" class="text-sm font-semibold text-brand-600 dark:text-brand-400 flex items-center gap-1.5 px-3 py-1.5 rounded-xl hover:bg-brand-50 dark:hover:bg-brand-900/40 transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"/></svg>
+              Добавить
+            </button>
+          </div>
+          <div id="categories" class="space-y-3"></div>
+        </div>
+      </div>
+
+      <div id="resultsCard" class="main-card rounded-3xl p-6 sm:p-8 mb-8 hidden fade-in">
+        <div class="section-title emerald">
+          <span class="num">2</span>
+          <span class="label">Результат</span>
+        </div>
+        <div class="flex flex-wrap justify-center gap-2 mb-7">
+          <button id="saveMonthBtn" class="px-4 py-2 text-sm font-semibold rounded-xl bg-brand-500 text-white hover:bg-brand-600 transition shadow-sm">Сохранить месяц</button>
+          <button id="copyBtn" class="px-4 py-2 text-sm font-semibold rounded-xl bg-slate-100 dark:bg-slate-700/80 hover:bg-slate-200 dark:hover:bg-slate-600 transition shadow-sm">Скопировать</button>
+          <button id="resetBtn" class="px-4 py-2 text-sm font-semibold rounded-xl bg-slate-100 dark:bg-slate-700/80 hover:bg-slate-200 dark:hover:bg-slate-600 transition shadow-sm">Сбросить</button>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 mb-8">
+          <div class="card-lift rounded-2xl p-4 text-white grad-brand">
+            <div class="text-xs font-semibold opacity-80 mb-1">Общий доход</div>
+            <div id="totalIncome" class="text-xl sm:text-2xl font-extrabold">0 zł</div>
+          </div>
+          <div class="card-lift rounded-2xl p-4 text-white grad-rose">
+            <div class="text-xs font-semibold opacity-80 mb-1">Всего расходов</div>
+            <div id="totalExpenses" class="text-xl sm:text-2xl font-extrabold">0 zł</div>
+          </div>
+          <div class="card-lift rounded-2xl p-4 text-white grad-emerald">
+            <div class="text-xs font-semibold opacity-80 mb-1">На сбережения</div>
+            <div id="totalSavings" class="text-xl sm:text-2xl font-extrabold">0 zł</div>
+          </div>
+          <div class="card-lift rounded-2xl p-4 text-white grad-amber">
+            <div class="text-xs font-semibold opacity-80 mb-1">% сбережений</div>
+            <div id="savingsRate" class="text-xl sm:text-2xl font-extrabold">0%</div>
+          </div>
+        </div>
+
+        <div class="mb-8">
+          <div class="text-sm font-bold text-slate-600 dark:text-slate-300 mb-3">Вклад в общий бюджет</div>
+          <div class="flex h-5 rounded-full overflow-hidden bg-slate-200 dark:bg-slate-700 shadow-inner">
+            <div id="myBar" class="bar-fill bg-gradient-to-r from-brand-500 to-brand-600" style="width:50%"></div>
+            <div id="herBar" class="bar-fill bg-gradient-to-r from-rose-400 to-rose-500" style="width:50%"></div>
+          </div>
+          <div class="flex justify-between text-sm mt-2.5 font-semibold">
+            <span id="myPercentLabel" class="text-brand-600 dark:text-brand-400">Игорь: 50%</span>
+            <span id="herPercentLabel" class="text-rose-500">Ирочка: 50%</span>
+          </div>
+        </div>
+
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+          <div class="flex items-center gap-2 px-3 sm:px-4 py-3 bg-slate-50 dark:bg-slate-900/50 text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400">
+            <div class="flex-1 min-w-0">Категория</div>
+            <div class="w-[4.5rem] sm:w-24 text-right shrink-0">Всего</div>
+            <div class="w-[4.5rem] sm:w-24 text-right shrink-0 text-brand-600 dark:text-brand-400">Игорь</div>
+            <div class="w-[4.5rem] sm:w-24 text-right shrink-0 text-rose-500">Ирочка</div>
+          </div>
+          <div id="resultTable" class="divide-y divide-slate-100 dark:divide-slate-700/60"></div>
+          <div class="flex items-center gap-2 px-3 sm:px-4 py-3.5 bg-slate-50 dark:bg-slate-900/50 font-bold text-sm border-t border-slate-200 dark:border-slate-700">
+            <div class="flex-1 min-w-0">Итого</div>
+            <div id="footTotal" class="w-[4.5rem] sm:w-24 text-right shrink-0 whitespace-nowrap">0 zł</div>
+            <div id="footMy" class="w-[4.5rem] sm:w-24 text-right shrink-0 whitespace-nowrap text-brand-600 dark:text-brand-400">0 zł</div>
+            <div id="footHer" class="w-[4.5rem] sm:w-24 text-right shrink-0 whitespace-nowrap text-rose-500">0 zł</div>
+          </div>
+        </div>
+
+        <div id="savingsSplit" class="mt-6 p-5 rounded-2xl bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/30 border border-emerald-200/60 dark:border-emerald-800/40 hidden">
+          <div class="flex items-start gap-3">
+            <div class="w-10 h-10 rounded-xl bg-emerald-500 text-white flex items-center justify-center shrink-0 shadow-lg shadow-emerald-500/30">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            </div>
+            <div>
+              <div class="text-sm font-bold text-emerald-800 dark:text-emerald-300 mb-1">Рекомендация по сбережениям</div>
+              <div class="text-sm text-emerald-700 dark:text-emerald-400 leading-relaxed" id="savingsText"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="emptyState" class="text-center py-16 text-slate-400 dark:text-slate-500">
+        <div class="w-20 h-20 mx-auto mb-5 rounded-3xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center shadow-soft">
+          <svg class="w-10 h-10 opacity-60" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+        </div>
+        <p class="font-medium text-base">Введите зарплаты — результат появится автоматически</p>
+      </div>
+    </div>
+
+    <!-- ==================== PAGE: PLANNING ==================== -->
+    <div id="pagePlan" class="hidden">
+      <!-- Available savings -->
+      <div class="main-card rounded-3xl p-5 sm:p-8 mb-6">
+        <div class="section-title emerald">
+          <span class="num">$</span>
+          <span class="label">Доступно к сбережению</span>
+        </div>
+        <div id="planNoData" class="text-center py-8 text-slate-400 dark:text-slate-500 hidden">
+          <p class="font-medium">Сначала введите зарплаты на вкладке «Вычисление»</p>
+          <button onclick="switchTab('calc')" class="mt-3 text-sm font-semibold text-brand-600 dark:text-brand-400 hover:underline">Перейти к вычислению →</button>
+        </div>
+        <div id="planSummary">
+          <div class="rounded-2xl p-5 text-white grad-emerald mb-3">
+            <div class="text-xs font-semibold opacity-80 mb-1">Общая сумма сбережений (этот месяц)</div>
+            <div id="planTotalSavings" class="text-3xl font-extrabold tracking-tight">0 zł</div>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div class="rounded-2xl p-3.5 bg-brand-50 dark:bg-brand-950/40 border border-brand-200/60 dark:border-brand-800/40">
+              <div class="text-xs font-semibold text-brand-600 dark:text-brand-400 mb-0.5">Игорь</div>
+              <div id="planMySavings" class="text-lg font-bold text-brand-700 dark:text-brand-300">0 zł</div>
+            </div>
+            <div class="rounded-2xl p-3.5 bg-rose-50 dark:bg-rose-950/30 border border-rose-200/60 dark:border-rose-800/40">
+              <div class="text-xs font-semibold text-rose-500 mb-0.5">Ирочка</div>
+              <div id="planHerSavings" class="text-lg font-bold text-rose-600 dark:text-rose-400">0 zł</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Lifetime balance -->
+      <div class="main-card rounded-3xl p-5 sm:p-8 mb-6">
+        <h2 class="text-sm font-bold text-slate-500 dark:text-slate-400 mb-3 uppercase tracking-wider">По целям</h2>
+        <div id="lifetimeTotal" class="hidden">0 zł</div>
+        <div id="lifetimeByGoal" class="space-y-2"></div>
+      </div>
+
+      <!-- Mode -->
+      <div class="flex p-1 rounded-2xl bg-white/70 dark:bg-slate-800/70 backdrop-blur border border-slate-200/60 dark:border-slate-700/60 shadow-soft mb-6">
+        <button class="plan-mode-btn active flex-1 py-2.5 px-3 rounded-xl text-sm font-bold transition" data-mode="joint">Общие</button>
+        <button class="plan-mode-btn flex-1 py-2.5 px-3 rounded-xl text-sm font-bold transition" data-mode="igor">Игорь</button>
+        <button class="plan-mode-btn flex-1 py-2.5 px-3 rounded-xl text-sm font-bold transition" data-mode="irochka">Ирочка</button>
+      </div>
+
+      <!-- Auto-distribute -->
+      <div class="mb-6">
+        <button id="autoDistributeBtn" class="w-full py-3.5 rounded-2xl text-white font-bold text-sm hover:opacity-95 transition flex items-center justify-center gap-2 grad-brand">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+          Автораспределение сбережений по целям
+        </button>
+        <p class="text-xs text-slate-400 dark:text-slate-500 text-center mt-2">Распределяет доступную сумму по целям с учётом сроков и приоритета</p>
+      </div>
+
+      <!-- Goals -->
+      <div class="main-card rounded-3xl p-5 sm:p-8 mb-6">
+        <div class="section-title amber">
+          <span class="num">★</span>
+          <span class="label">Цели</span>
+        </div>
+        <div class="flex justify-center mb-5">
+          <button id="addGoal" class="text-sm font-semibold text-brand-600 dark:text-brand-400 flex items-center gap-1.5 px-3 py-1.5 rounded-xl hover:bg-brand-50 dark:hover:bg-brand-900/40 transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"/></svg>
+            Добавить
+          </button>
+        </div>
+        <div id="goalsList" class="space-y-4"></div>
+        <div id="goalsEmpty" class="text-center py-10 text-slate-400 dark:text-slate-500">
+          <p class="font-medium mb-1">Пока нет целей</p>
+          <p class="text-sm">Добавьте первую цель сбережений</p>
+        </div>
+      </div>
+
+      <!-- Allocation summary -->
+      <div id="allocSummary" class="main-card rounded-3xl p-5 sm:p-8 mb-6 hidden">
+        <h3 class="text-sm font-bold text-slate-600 dark:text-slate-300 mb-4 uppercase tracking-wider">Распределение (план на месяц)</h3>
+        <div class="space-y-3">
+          <div class="flex justify-between items-center">
+            <span class="text-sm text-slate-500 dark:text-slate-400">Распределено на цели</span>
+            <span id="allocUsed" class="font-bold">0 zł</span>
+          </div>
+          <div class="flex justify-between items-center">
+            <span class="text-sm text-slate-500 dark:text-slate-400">Осталось свободно</span>
+            <span id="allocFree" class="font-bold text-emerald-600 dark:text-emerald-400">0 zł</span>
+          </div>
+          <div class="h-3 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden mt-2">
+            <div id="allocBar" class="h-full rounded-full bg-gradient-to-r from-brand-500 to-emerald-500 bar-fill" style="width:0%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Journal: log deposit -->
+      <div class="main-card rounded-3xl p-5 sm:p-8 mb-6">
+        <div class="section-title teal">
+          <span class="num">+</span>
+          <span class="label">Записать отложение</span>
+        </div>
+        <p class="text-sm text-slate-500 dark:text-slate-400 mb-4">Фиксируй факт: сколько реально отложили. Сумма добавится к цели и в накопительный баланс.</p>
+        <div class="space-y-3">
+          <div>
+            <label class="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1 block">Цель</label>
+            <select id="journalGoal" class="w-full px-3 py-2.5 rounded-xl border-2 border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/50 focus:border-brand-500 focus:outline-none text-sm font-medium"></select>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1 block">Сумма (zł)</label>
+              <input type="number" id="journalAmount" min="0" step="50" placeholder="0" class="w-full px-3 py-2.5 rounded-xl border-2 border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/50 focus:border-brand-500 focus:outline-none text-sm font-bold text-right input-field">
+            </div>
+            <div>
+              <label class="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1 block">Дата</label>
+              <input type="date" id="journalDate" class="w-full px-3 py-2.5 rounded-xl border-2 border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/50 focus:border-brand-500 focus:outline-none text-sm font-medium input-field">
+            </div>
+          </div>
+          <div>
+            <label class="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1 block">Комментарий (необязательно)</label>
+            <input type="text" id="journalNote" placeholder="Например: августовская зарплата" class="w-full px-3 py-2.5 rounded-xl border-2 border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/50 focus:border-brand-500 focus:outline-none text-sm input-field">
+          </div>
+          <button id="addJournalBtn" class="w-full py-3 rounded-xl bg-teal-500 hover:bg-teal-600 text-white font-bold text-sm transition">Записать отложение</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== PAGE: HISTORY ==================== -->
+    <div id="pageHistory" class="hidden">
+      <!-- Month history -->
+      <div class="main-card rounded-3xl p-5 sm:p-8 mb-6">
+        <div class="section-title">
+          <span class="num">📅</span>
+          <span class="label">История месяцев</span>
+        </div>
+        <div id="monthHistoryList" class="space-y-3"></div>
+        <div id="monthHistoryEmpty" class="text-center py-10 text-slate-400 dark:text-slate-500">
+          <p class="font-medium">Пока нет сохранённых месяцев</p>
+          <p class="text-sm mt-1">На вкладке «Вычисление» нажми «Сохранить месяц»</p>
+        </div>
+      </div>
+
+      <!-- Deposit journal list -->
+      <div class="main-card rounded-3xl p-5 sm:p-8 mb-6">
+        <div class="section-title teal">
+          <span class="num">📋</span>
+          <span class="label">Журнал отложений</span>
+        </div>
+        <div id="journalList" class="space-y-2"></div>
+        <div id="journalEmpty" class="text-center py-10 text-slate-400 dark:text-slate-500">
+          <p class="font-medium">Пока нет записей</p>
+          <p class="text-sm mt-1">Записывай отложения на вкладке «Планировка»</p>
+        </div>
+      </div>
+    </div>
+
+    <p class="text-center text-xs text-slate-400 dark:text-slate-500 mt-10">Данные сохраняются только в твоём браузере • Всё считается локально</p>
+  </div>
+
+  <script>
+    // ========== FIREBASE CONFIG — вставь свои ключи сюда ==========
+    // Инструкция: Firebase Console → Project settings → Your apps → Web → config
+   // For Firebase JS SDK v7.20.0 and later, measurementId is optional
+const firebaseConfig = {
+  apiKey: "AIzaSyAxIVzeawvnEQmKELzMoLGa3NWrALqCe4g",
+  authDomain: "planning-finance.firebaseapp.com",
+  projectId: "planning-finance",
+  storageBucket: "planning-finance.firebasestorage.app",
+  messagingSenderId: "678840788526",
+  appId: "1:678840788526:web:907fce3fe0fe227d8e21bf",
+  measurementId: "G-GPC8V3NR70"
+};
+
+    const firebaseReady = FIREBASE_CONFIG.apiKey && !FIREBASE_CONFIG.apiKey.includes('PASTE');
+    let db = null, auth = null, currentUser = null, familyId = null, unsubFamily = null;
+    let saveTimer = null;
+    let applyingRemote = false;
+
+    if (firebaseReady) {
+      try {
+        firebase.initializeApp(FIREBASE_CONFIG);
+        auth = firebase.auth();
+        db = firebase.firestore();
+        db.enablePersistence({ synchronizeTabs: true }).catch(() => {});
+      } catch (e) {
+        console.error('Firebase init error', e);
+      }
+    } else {
+      document.getElementById('firebaseConfigHint')?.classList.remove('hidden');
+    }
+
+    // ========== STATE ==========
+    const defaultCategories = [
+      { id: 1, name: 'Жильё', amount: 5000 },
+      { id: 2, name: 'Еда', amount: 2500 },
+      { id: 3, name: 'Доезд на работу', amount: 300 },
+      { id: 4, name: 'Развлечения', amount: 1000 }
+    ];
+    let categories = JSON.parse(JSON.stringify(defaultCategories));
+    let nextId = 5;
+    let calcData = { totalIncome: 0, totalExpenses: 0, totalSavings: 0, mySavings: 0, herSavings: 0, myShare: 0.5 };
+
+    let planMode = 'joint';
+    let goals = { joint: [], igor: [], irochka: [] };
+    let nextGoalId = 1;
+    let monthHistory = [];
+    let journal = [];
+    let nextJournalId = 1;
+
+    function getDefaultCushionDeadline() {
+      const d = new Date();
+      d.setMonth(d.getMonth() + 15);
+      return d.toISOString().slice(0, 10);
+    }
+    const CUSHION_GOAL = {
+      id: 'cushion', name: 'Фин. Подушка', target: 30000, current: 0,
+      monthly: 2000, deadline: getDefaultCushionDeadline(), pinned: true
+    };
+
+    function ensureCushionGoal() {
+      if (!goals.joint) goals.joint = [];
+      const exists = goals.joint.find(g => g.id === 'cushion' || g.pinned);
+      if (!exists) {
+        goals.joint.unshift({ ...CUSHION_GOAL, deadline: getDefaultCushionDeadline() });
+      } else {
+        const g = goals.joint.find(g => g.id === 'cushion' || g.pinned);
+        if (g) { g.pinned = true; g.id = 'cushion'; if (!g.name) g.name = 'Фин. Подушка'; if (!g.target) g.target = 30000; }
+      }
+    }
+
+    function getLocalPayload() {
+      return { goals, nextGoalId, monthHistory, journal, nextJournalId };
+    }
+
+    function applyPayload(p) {
+      if (!p) return;
+      applyingRemote = true;
+      if (p.goals) goals = p.goals;
+      if (p.nextGoalId) nextGoalId = p.nextGoalId;
+      if (p.monthHistory) monthHistory = p.monthHistory;
+      if (p.journal) journal = p.journal;
+      if (p.nextJournalId) nextJournalId = p.nextJournalId;
+      ensureCushionGoal();
+      try {
+        if (typeof renderGoals === 'function') renderGoals();
+        if (typeof updateAllocSummary === 'function') updateAllocSummary();
+        if (typeof updateLifetimeBalance === 'function') updateLifetimeBalance();
+        if (typeof fillJournalGoalSelect === 'function') fillJournalGoalSelect();
+        if (typeof renderHistoryPage === 'function' && !document.getElementById('pageHistory').classList.contains('hidden')) renderHistoryPage();
+      } catch(e) {}
+      applyingRemote = false;
+    }
+
+    function loadAll() {
+      try {
+        const s = localStorage.getItem('salaryPlannerData');
+        if (s) applyPayload(JSON.parse(s));
+      } catch(e) {}
+      ensureCushionGoal();
+    }
+
+    function saveAll() {
+      if (applyingRemote) return;
+      const payload = getLocalPayload();
+      localStorage.setItem('salaryPlannerData', JSON.stringify(payload));
+      if (db && familyId) {
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => {
+          db.collection('families').doc(familyId).set({
+            ...payload,
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+            updatedBy: currentUser ? currentUser.uid : null
+          }, { merge: true }).catch(err => console.warn('Sync error', err));
+        }, 400);
+      }
+    }
+
+    function genFamilyCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let c = '';
+      for (let i = 0; i < 6; i++) c += chars[Math.floor(Math.random() * chars.length)];
+      return c;
+    }
+
+    function showAuthError(msg) {
+      const el = document.getElementById('authError');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      document.getElementById('authStatus').classList.add('hidden');
+    }
+    function showAuthStatus(msg) {
+      const el = document.getElementById('authStatus');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      document.getElementById('authError').classList.add('hidden');
+    }
+    function hideAuthMessages() {
+      document.getElementById('authError').classList.add('hidden');
+      document.getElementById('authStatus').classList.add('hidden');
+    }
+
+    function enterApp() {
+      document.getElementById('authGate').classList.add('hidden');
+      loadAll();
+      if (db && familyId) subscribeFamily();
+    }
+
+    function subscribeFamily() {
+      if (unsubFamily) unsubFamily();
+      unsubFamily = db.collection('families').doc(familyId).onSnapshot(snap => {
+        if (!snap.exists) return;
+        const data = snap.data();
+        // Don't overwrite if we just wrote
+        applyPayload(data);
+        localStorage.setItem('salaryPlannerData', JSON.stringify(getLocalPayload()));
+        localStorage.setItem('familyId', familyId);
+      }, err => console.warn('Listen error', err));
+    }
+
+    async function createFamily() {
+      if (!db || !currentUser) return;
+      const code = genFamilyCode();
+      const ref = db.collection('families').doc();
+      familyId = ref.id;
+      ensureCushionGoal();
+      await ref.set({
+        code,
+        ownerId: currentUser.uid,
+        members: [currentUser.uid],
+        ...getLocalPayload(),
+        createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      await db.collection('users').doc(currentUser.uid).set({ familyId, email: currentUser.email }, { merge: true });
+      localStorage.setItem('familyId', familyId);
+      document.getElementById('familyForm').classList.add('hidden');
+      document.getElementById('familyCreated').classList.remove('hidden');
+      document.getElementById('familyCodeDisplay').textContent = code;
+    }
+
+    async function joinFamily() {
+      if (!db || !currentUser) return;
+      const code = (document.getElementById('familyCodeInput').value || '').trim().toUpperCase();
+      if (code.length < 4) return showAuthError('Введите код семьи');
+      const q = await db.collection('families').where('code', '==', code).limit(1).get();
+      if (q.empty) return showAuthError('Код не найден. Проверь и попробуй снова.');
+      const doc = q.docs[0];
+      familyId = doc.id;
+      const members = doc.data().members || [];
+      if (!members.includes(currentUser.uid)) {
+        await doc.ref.update({
+          members: firebase.firestore.FieldValue.arrayUnion(currentUser.uid)
+        });
+      }
+      await db.collection('users').doc(currentUser.uid).set({ familyId, email: currentUser.email }, { merge: true });
+      localStorage.setItem('familyId', familyId);
+      applyPayload(doc.data());
+      enterApp();
+    }
+
+    async function onAuthSuccess(user) {
+      currentUser = user;
+      hideAuthMessages();
+      document.getElementById('authForm').classList.add('hidden');
+      document.getElementById('familyForm').classList.remove('hidden');
+      document.getElementById('authUserEmail').textContent = user.email;
+
+      const userDoc = await db.collection('users').doc(user.uid).get();
+      if (userDoc.exists && userDoc.data().familyId) {
+        familyId = userDoc.data().familyId;
+        localStorage.setItem('familyId', familyId);
+        enterApp();
+      }
+    }
+
+    // Auth button handlers
+    document.getElementById('btnLogin').addEventListener('click', async () => {
+      if (!firebaseReady) return showAuthError('Сначала вставь Firebase config в код файла');
+      const email = document.getElementById('authEmail').value.trim();
+      const password = document.getElementById('authPassword').value;
+      if (!email || password.length < 6) return showAuthError('Укажи email и пароль (от 6 символов)');
+      try {
+        showAuthStatus('Вход...');
+        const cred = await auth.signInWithEmailAndPassword(email, password);
+        await onAuthSuccess(cred.user);
+      } catch (e) {
+        showAuthError(e.code === 'auth/user-not-found' ? 'Пользователь не найден. Зарегистрируйся.' : (e.message || 'Ошибка входа'));
+      }
+    });
+    document.getElementById('btnRegister').addEventListener('click', async () => {
+      if (!firebaseReady) return showAuthError('Сначала вставь Firebase config в код файла');
+      const email = document.getElementById('authEmail').value.trim();
+      const password = document.getElementById('authPassword').value;
+      if (!email || password.length < 6) return showAuthError('Укажи email и пароль (от 6 символов)');
+      try {
+        showAuthStatus('Регистрация...');
+        const cred = await auth.createUserWithEmailAndPassword(email, password);
+        await onAuthSuccess(cred.user);
+      } catch (e) {
+        showAuthError(e.code === 'auth/email-already-in-use' ? 'Email уже занят — нажми «Войти»' : (e.message || 'Ошибка регистрации'));
+      }
+    });
+    document.getElementById('btnCreateFamily').addEventListener('click', async () => {
+      try {
+        showAuthStatus('Создаём бюджет...');
+        await createFamily();
+        hideAuthMessages();
+      } catch (e) { showAuthError(e.message || 'Не удалось создать'); }
+    });
+    document.getElementById('btnJoinFamily').addEventListener('click', () => joinFamily().catch(e => showAuthError(e.message)));
+    document.getElementById('btnEnterApp').addEventListener('click', enterApp);
+    document.getElementById('btnLogout').addEventListener('click', () => auth && auth.signOut().then(() => location.reload()));
+
+    // Offline-only fallback if no Firebase
+    if (!firebaseReady) {
+      document.getElementById('authGate').classList.add('hidden');
+      loadAll();
+    } else if (auth) {
+      auth.onAuthStateChanged(async (user) => {
+        if (user) {
+          currentUser = user;
+          const cachedFamily = localStorage.getItem('familyId');
+          if (cachedFamily) {
+            familyId = cachedFamily;
+            enterApp();
+          } else {
+            document.getElementById('authForm').classList.add('hidden');
+            document.getElementById('familyForm').classList.remove('hidden');
+            document.getElementById('authUserEmail').textContent = user.email;
+            const userDoc = await db.collection('users').doc(user.uid).get();
+            if (userDoc.exists && userDoc.data().familyId) {
+              familyId = userDoc.data().familyId;
+              localStorage.setItem('familyId', familyId);
+              enterApp();
+            }
+          }
+        }
+      });
+      loadAll(); // local cache while auth resolves
+    } else {
+      loadAll();
+    }
+
+    // Footer text
+    setTimeout(() => {
+      const foot = document.querySelector('.text-center.text-xs.text-slate-400');
+      if (foot) foot.textContent = firebaseReady
+        ? 'Синхронизация Firebase · офлайн-правки сохраняются и отправляются при сети'
+        : 'Локальный режим · вставь Firebase config для общего доступа';
+    }, 100);
+
+    // ========== THEME ==========
+    const html = document.documentElement;
+    if (localStorage.getItem('theme') === 'dark' || (!localStorage.getItem('theme') && window.matchMedia('(prefers-color-scheme: dark)').matches)) html.classList.add('dark');
+    document.getElementById('themeToggle').addEventListener('click', () => {
+      html.classList.toggle('dark');
+      localStorage.setItem('theme', html.classList.contains('dark') ? 'dark' : 'light');
+    });
+
+    // ========== TABS ==========
+    function switchTab(tab) {
+      ['pageCalc','pagePlan','pageHistory'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      ['tabCalc','tabPlan','tabHistory'].forEach(id => document.getElementById(id).classList.remove('active'));
+      if (tab === 'calc') {
+        document.getElementById('pageCalc').classList.remove('hidden');
+        document.getElementById('tabCalc').classList.add('active');
+      } else if (tab === 'plan') {
+        document.getElementById('pagePlan').classList.remove('hidden');
+        document.getElementById('tabPlan').classList.add('active');
+        updatePlanPage();
+      } else {
+        document.getElementById('pageHistory').classList.remove('hidden');
+        document.getElementById('tabHistory').classList.add('active');
+        renderHistoryPage();
+      }
+    }
+    document.getElementById('tabCalc').addEventListener('click', () => switchTab('calc'));
+    document.getElementById('tabPlan').addEventListener('click', () => switchTab('plan'));
+    document.getElementById('tabHistory').addEventListener('click', () => switchTab('history'));
+
+    // ========== UTILS ==========
+    function format(n) {
+      return new Intl.NumberFormat('pl-PL').format(Math.round(n || 0)) + '\u00A0zł';
+    }
+    function monthsBetween(fromDate, toDate) {
+      const from = new Date(fromDate), to = new Date(toDate);
+      if (isNaN(to.getTime()) || to <= from) return 0;
+      let total = (to.getFullYear() - from.getFullYear()) * 12 + (to.getMonth() - from.getMonth());
+      if (to.getDate() > from.getDate()) total += 1;
+      return Math.max(0, total);
+    }
+    function formatMonths(m) {
+      if (m <= 0) return 'цель достигнута';
+      if (m === 1) return '1 месяц';
+      if (m < 5) return m + ' месяца';
+      return m + ' месяцев';
+    }
+    function formatMonthLabel(ym) {
+      if (!ym) return '—';
+      const [y, m] = ym.split('-');
+      const names = ['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
+      return (names[parseInt(m,10)-1] || m) + ' ' + y;
+    }
+
+    // ========== CALCULATION ==========
+    const now = new Date();
+    document.getElementById('month').value = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+    document.getElementById('journalDate').value = now.toISOString().slice(0,10);
+
+    function renderCategories() {
+      document.getElementById('categories').innerHTML = categories.map(cat => `
+        <div class="flex gap-3 items-center fade-in group">
+          <input type="text" value="${cat.name}" class="flex-1 min-w-0 px-4 py-3 rounded-2xl border-2 border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/50 focus:border-brand-500 focus:outline-none text-sm font-medium input-field" onchange="updateCategory(${cat.id}, 'name', this.value)">
+          <div class="relative w-36 shrink-0">
+            <input type="number" value="${cat.amount}" min="0" step="50" class="w-full px-3 py-3 pr-9 rounded-2xl border-2 border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-900 focus:border-brand-500 focus:outline-none text-sm text-right font-bold input-field" oninput="updateCategory(${cat.id}, 'amount', this.value)">
+            <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">zł</span>
+          </div>
+          <button onclick="removeCategory(${cat.id})" class="p-2.5 rounded-xl text-slate-400 hover:text-rose-500 transition shrink-0 opacity-60 group-hover:opacity-100">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+          </button>
+        </div>
+      `).join('');
+    }
+    function updateCategory(id, field, value) {
+      const cat = categories.find(c => c.id === id);
+      if (cat) { cat[field] = field === 'amount' ? (parseFloat(value)||0) : value; calculate(); }
+    }
+    function removeCategory(id) {
+      if (categories.length <= 1) return alert('Должна остаться хотя бы одна категория');
+      categories = categories.filter(c => c.id !== id); renderCategories(); calculate();
+    }
+    document.getElementById('addCategory').addEventListener('click', () => {
+      categories.push({ id: nextId++, name: 'Новая категория', amount: 0 });
+      renderCategories(); calculate();
+    });
+
+    function calculate() {
+      const mySalary = parseFloat(document.getElementById('mySalary').value) || 0;
+      const herSalary = parseFloat(document.getElementById('herSalary').value) || 0;
+      const totalIncome = mySalary + herSalary;
+      const resultsCard = document.getElementById('resultsCard');
+      const emptyState = document.getElementById('emptyState');
+
+      if (totalIncome <= 0) {
+        resultsCard.classList.add('hidden'); emptyState.classList.remove('hidden');
+        calcData = { totalIncome:0, totalExpenses:0, totalSavings:0, mySavings:0, herSavings:0, myShare:0.5 };
+        return;
+      }
+      resultsCard.classList.remove('hidden'); emptyState.classList.add('hidden');
+
+      const myShare = mySalary / totalIncome;
+      let totalExpenses = 0, myTotal = 0, herTotal = 0;
+
+      document.getElementById('resultTable').innerHTML = categories.map(cat => {
+        const amount = cat.amount || 0;
+        const myPay = Math.round(amount * myShare);
+        const herPay = Math.round(amount * (1 - myShare));
+        totalExpenses += amount; myTotal += myPay; herTotal += herPay;
+        return `<div class="flex items-center gap-2 px-3 sm:px-4 py-3.5 text-sm">
+          <div class="flex-1 min-w-0 font-semibold truncate">${cat.name}</div>
+          <div class="w-[4.5rem] sm:w-24 text-right shrink-0 whitespace-nowrap">${format(amount)}</div>
+          <div class="w-[4.5rem] sm:w-24 text-right shrink-0 font-bold text-brand-600 dark:text-brand-400 whitespace-nowrap">${format(myPay)}</div>
+          <div class="w-[4.5rem] sm:w-24 text-right shrink-0 font-bold text-rose-500 whitespace-nowrap">${format(herPay)}</div>
+        </div>`;
+      }).join('');
+
+      const savings = Math.max(0, totalIncome - totalExpenses);
+      const mySave = Math.round(savings * myShare);
+      const herSave = Math.round(savings * (1 - myShare));
+      calcData = { totalIncome, totalExpenses, totalSavings: savings, mySavings: mySave, herSavings: herSave, myShare };
+
+      document.getElementById('totalIncome').textContent = format(totalIncome);
+      document.getElementById('totalExpenses').textContent = format(totalExpenses);
+      document.getElementById('totalSavings').textContent = format(savings);
+      document.getElementById('savingsRate').textContent = Math.round((savings/totalIncome)*100) + '%';
+      document.getElementById('footTotal').textContent = format(totalExpenses);
+      document.getElementById('footMy').textContent = format(myTotal);
+      document.getElementById('footHer').textContent = format(herTotal);
+      const myPct = Math.round(myShare*100);
+      document.getElementById('myBar').style.width = myPct + '%';
+      document.getElementById('herBar').style.width = (100-myPct) + '%';
+      document.getElementById('myPercentLabel').textContent = `Игорь: ${myPct}%`;
+      document.getElementById('herPercentLabel').textContent = `Ирочка: ${100-myPct}%`;
+
+      const box = document.getElementById('savingsSplit');
+      if (savings > 0) {
+        box.classList.remove('hidden');
+        document.getElementById('savingsText').innerHTML = `Рекомендуем отложить <strong>${format(savings)}</strong> сразу.<br>Игорь — <strong>${format(mySave)}</strong>, Ирочка — <strong>${format(herSave)}</strong>.`;
+      } else box.classList.add('hidden');
+    }
+
+    ['mySalary','herSalary'].forEach(id => document.getElementById(id).addEventListener('input', calculate));
+
+    document.getElementById('copyBtn').addEventListener('click', () => {
+      const month = document.getElementById('month').value || '—';
+      let text = `📅 ${formatMonthLabel(month)}\n💰 Игорь ${format(document.getElementById('mySalary').value)} | Ирочка ${format(document.getElementById('herSalary').value)}\n\n`;
+      categories.forEach(c => { text += `${c.name}: ${format(c.amount)}\n`; });
+      text += `\nРасходы: ${format(calcData.totalExpenses)}\nСбережения: ${format(calcData.totalSavings)}`;
+      navigator.clipboard.writeText(text).then(() => {
+        const b = document.getElementById('copyBtn'); b.textContent = 'Скопировано!'; setTimeout(() => b.textContent = 'Скопировать', 2000);
+      });
+    });
+    document.getElementById('resetBtn').addEventListener('click', () => {
+      document.getElementById('mySalary').value = ''; document.getElementById('herSalary').value = '';
+      categories = JSON.parse(JSON.stringify(defaultCategories)); nextId = 5; renderCategories(); calculate();
+    });
+
+    // Save month to history
+    document.getElementById('saveMonthBtn').addEventListener('click', () => {
+      if (calcData.totalIncome <= 0) return alert('Сначала введите зарплаты');
+      const month = document.getElementById('month').value;
+      if (!month) return alert('Укажите месяц');
+      const existing = monthHistory.findIndex(h => h.month === month);
+      const entry = {
+        month,
+        mySalary: parseFloat(document.getElementById('mySalary').value)||0,
+        herSalary: parseFloat(document.getElementById('herSalary').value)||0,
+        totalIncome: calcData.totalIncome,
+        totalExpenses: calcData.totalExpenses,
+        totalSavings: calcData.totalSavings,
+        categories: JSON.parse(JSON.stringify(categories)),
+        savedAt: new Date().toISOString()
+      };
+      if (existing >= 0) monthHistory[existing] = entry;
+      else monthHistory.unshift(entry);
+      monthHistory.sort((a,b) => b.month.localeCompare(a.month));
+      saveAll();
+      const btn = document.getElementById('saveMonthBtn');
+      btn.textContent = 'Сохранено!';
+      setTimeout(() => btn.textContent = 'Сохранить месяц', 2000);
+    });
+
+    // ========== PLANNING ==========
+    document.querySelectorAll('.plan-mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.plan-mode-btn').forEach(b => {
+          b.classList.remove('active'); b.style.background = ''; b.style.color = ''; b.style.boxShadow = '';
+        });
+        btn.classList.add('active');
+        btn.style.background = 'linear-gradient(135deg, #6366f1, #4f46e5)';
+        btn.style.color = 'white';
+        btn.style.boxShadow = '0 4px 15px -3px rgba(99, 102, 241, 0.45)';
+        planMode = btn.dataset.mode;
+        renderGoals(); updateAllocSummary(); fillJournalGoalSelect();
+      });
+    });
+    document.querySelector('.plan-mode-btn.active').style.background = 'linear-gradient(135deg, #6366f1, #4f46e5)';
+    document.querySelector('.plan-mode-btn.active').style.color = 'white';
+    document.querySelector('.plan-mode-btn.active').style.boxShadow = '0 4px 15px -3px rgba(99, 102, 241, 0.45)';
+
+    function getAvailableForMode() {
+      if (planMode === 'joint') return calcData.totalSavings;
+      if (planMode === 'igor') return calcData.mySavings;
+      return calcData.herSavings;
+    }
+
+    function getAllGoalsFlat() {
+      return [...(goals.joint||[]), ...(goals.igor||[]), ...(goals.irochka||[])];
+    }
+
+    function updateLifetimeBalance() {
+      const all = getAllGoalsFlat();
+      // Prefer journal sum if exists, else goal.current
+      let total = 0;
+      const byGoal = {};
+      journal.forEach(j => {
+        total += j.amount || 0;
+        byGoal[j.goalId] = (byGoal[j.goalId] || 0) + (j.amount || 0);
+      });
+      // Also show current from goals if no journal yet
+      if (journal.length === 0) {
+        all.forEach(g => { total += g.current || 0; byGoal[g.id] = g.current || 0; });
+      }
+      document.getElementById('lifetimeTotal').textContent = format(total);
+      const headerEl = document.getElementById('headerLifetimeTotal');
+      if (headerEl) headerEl.textContent = format(total);
+      const nameMap = {};
+      all.forEach(g => nameMap[g.id] = g.name);
+      const container = document.getElementById('lifetimeByGoal');
+      const entries = Object.entries(byGoal).filter(([,v]) => v > 0);
+      if (entries.length === 0) {
+        container.innerHTML = '<p class="text-sm text-slate-400">Пока нет накоплений — записывай отложения ниже</p>';
+      } else {
+        container.innerHTML = entries.map(([id, amt]) => `
+          <div class="flex justify-between items-center py-2 px-3 rounded-xl bg-slate-50 dark:bg-slate-900/40">
+            <span class="text-sm font-medium">${nameMap[id] || id}</span>
+            <span class="text-sm font-bold text-violet-600 dark:text-violet-400">${format(amt)}</span>
+          </div>
+        `).join('');
+      }
+    }
+
+    function updatePlanPage() {
+      const hasData = calcData.totalIncome > 0;
+      document.getElementById('planNoData').classList.toggle('hidden', hasData);
+      document.getElementById('planSummary').classList.toggle('hidden', !hasData);
+      document.getElementById('planTotalSavings').textContent = format(calcData.totalSavings);
+      document.getElementById('planMySavings').textContent = format(calcData.mySavings);
+      document.getElementById('planHerSavings').textContent = format(calcData.herSavings);
+      renderGoals(); updateAllocSummary(); updateLifetimeBalance(); fillJournalGoalSelect();
+    }
+
+    function getGoalInsights(g) {
+      const remaining = Math.max(0, (g.target||0) - (g.current||0));
+      const monthly = g.monthly || 0;
+      const today = new Date(); today.setHours(0,0,0,0);
+      let etaText = '', requiredMonthly = null, tips = [], status = 'ok';
+
+      if (remaining <= 0) {
+        return { etaText: '🎉 Цель уже достигнута!', requiredMonthly: null, tips: [], status: 'done', remaining };
+      }
+      if (monthly > 0) {
+        const etaMonths = Math.ceil(remaining / monthly);
+        etaText = `При текущих ${format(monthly)}/мес — ещё ${formatMonths(etaMonths)}`;
+      } else etaText = 'Укажите, сколько откладываете в месяц';
+
+      if (g.deadline) {
+        const deadlineMonths = monthsBetween(today, g.deadline);
+        if (deadlineMonths > 0) {
+          requiredMonthly = Math.ceil(remaining / deadlineMonths);
+          if (monthly > 0) {
+            if (monthly >= requiredMonthly) {
+              status = 'ahead';
+              tips.push(`В графике: нужно ${format(requiredMonthly)}/мес, вы откладываете ${format(monthly)}.`);
+            } else {
+              status = 'behind';
+              const deficit = requiredMonthly - monthly;
+              tips.push(`Чтобы успеть к сроку: ${format(requiredMonthly)}/мес (не хватает ${format(deficit)}).`);
+              tips.push(`Увеличьте взнос на ${format(deficit)} или сдвиньте срок.`);
+            }
+          } else tips.push(`До срока ${formatMonths(deadlineMonths)}. Нужно по ${format(requiredMonthly)}/мес.`);
+        } else {
+          status = 'behind';
+          tips.push('Срок уже прошёл. Обновите дату или увеличьте взносы.');
+        }
+      }
+      if (monthly > 0 && remaining > 0) {
+        const faster = Math.ceil(monthly * 1.5);
+        tips.push(`При ${format(faster)}/мес (+50%) — через ${formatMonths(Math.ceil(remaining/faster))}.`);
+      }
+      return { etaText, requiredMonthly, tips, status, remaining };
+    }
+
+    function renderGoals() {
+      const list = goals[planMode] || [];
+      const container = document.getElementById('goalsList');
+      const empty = document.getElementById('goalsEmpty');
+      if (list.length === 0) { container.innerHTML = ''; empty.classList.remove('hidden'); return; }
+      empty.classList.add('hidden');
+
+      container.innerHTML = list.map(g => {
+        const pct = g.target > 0 ? Math.min(100, Math.round((g.current/g.target)*100)) : 0;
+        const remaining = Math.max(0, (g.target||0)-(g.current||0));
+        const insight = getGoalInsights(g);
+        const borderClass = { done:'border-emerald-300 dark:border-emerald-700', ahead:'border-emerald-300 dark:border-emerald-700', behind:'border-rose-300 dark:border-rose-800', ok:'border-slate-200 dark:border-slate-600' }[insight.status] || 'border-slate-200 dark:border-slate-600';
+        const tipsHtml = insight.tips.length ? `
+          <div class="mt-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/60 dark:border-slate-700/50">
+            <div class="text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5 uppercase tracking-wider">Советы</div>
+            <ul class="space-y-1">${insight.tips.map(t => `<li class="text-xs text-slate-600 dark:text-slate-300 flex gap-1.5"><span class="text-brand-500">•</span><span>${t}</span></li>`).join('')}</ul>
+          </div>` : '';
+
+        return `
+          <div class="rounded-2xl border-2 ${borderClass} p-4 sm:p-5 fade-in ${g.pinned ? 'ring-2 ring-amber-400/40' : ''}">
+            <div class="flex items-start justify-between gap-3 mb-3">
+              <div class="flex-1 min-w-0">
+                ${g.pinned ? '<span class="inline-block text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 bg-amber-100 dark:bg-amber-900/40 px-2 py-0.5 rounded-md mb-1">Закреплено</span>' : ''}
+                <input type="text" value="${g.name}" ${g.pinned ? 'readonly' : ''} class="w-full bg-transparent font-bold text-base focus:outline-none border-b-2 border-transparent focus:border-brand-500 ${g.pinned ? 'cursor-default' : ''}" onchange="updateGoal('${g.id}', 'name', this.value)">
+              </div>
+              ${g.pinned ? '' : `<button onclick="removeGoal('${g.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 transition"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg></button>`}
+            </div>
+            <div class="grid grid-cols-2 gap-3 mb-3">
+              <div>
+                <label class="text-xs font-semibold text-slate-500 mb-1 block">Цель (zł)</label>
+                <input type="number" value="${g.target}" min="0" step="100" class="w-full px-3 py-2 rounded-xl border-2 border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/50 text-sm font-bold text-right input-field" oninput="updateGoal('${g.id}', 'target', this.value)">
+              </div>
+              <div>
+                <label class="text-xs font-semibold text-slate-500 mb-1 block">Уже накоплено (zł)</label>
+                <input type="number" value="${g.current}" min="0" step="50" class="w-full px-3 py-2 rounded-xl border-2 border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/50 text-sm font-bold text-right input-field" oninput="updateGoal('${g.id}', 'current', this.value)">
+              </div>
+            </div>
+            <div class="space-y-3 mb-3">
+              <div class="min-w-0 overflow-hidden">
+                <label class="text-xs font-semibold text-slate-500 mb-1 block">Срок (дата)</label>
+                <input type="date" value="${g.deadline||''}" class="w-full max-w-full px-3 py-2.5 rounded-xl border-2 border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/50 text-sm input-field" onchange="updateGoal('${g.id}', 'deadline', this.value)">
+              </div>
+              <div>
+                <label class="text-xs font-semibold text-slate-500 mb-1 block">Откладываю / мес (zł)</label>
+                <input type="number" value="${g.monthly||0}" min="0" step="50" class="w-full px-3 py-2.5 rounded-xl border-2 border-emerald-200 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/30 text-sm font-bold text-right input-field" oninput="updateGoal('${g.id}', 'monthly', this.value)">
+              </div>
+            </div>
+            <div class="mb-2">
+              <div class="flex justify-between text-xs font-semibold mb-1">
+                <span class="text-slate-500">${pct}%</span>
+                <span class="text-slate-500">осталось ${format(remaining)}</span>
+              </div>
+              <div class="h-2.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                <div class="h-full rounded-full bg-gradient-to-r from-brand-500 to-emerald-500 bar-fill" style="width:${pct}%"></div>
+              </div>
+            </div>
+            ${insight.requiredMonthly != null ? `<div class="mt-2 text-xs font-semibold ${insight.status==='behind'?'text-rose-500':'text-emerald-600'}">Для срока нужно: ${format(insight.requiredMonthly)}/мес</div>` : ''}
+            <div class="mt-3 p-3 rounded-xl bg-brand-50/80 dark:bg-brand-950/30 border border-brand-200/50 dark:border-brand-800/40">
+              <div class="text-xs font-bold text-brand-600 dark:text-brand-400 mb-0.5">⏱ Время до цели</div>
+              <div class="text-sm font-semibold">${insight.etaText}</div>
+            </div>
+            ${tipsHtml}
+          </div>`;
+      }).join('');
+    }
+
+    function updateGoal(id, field, value) {
+      const g = (goals[planMode]||[]).find(x => String(x.id) === String(id));
+      if (!g) return;
+      if (field === 'name' || field === 'deadline') g[field] = value;
+      else g[field] = parseFloat(value) || 0;
+      if (g.pinned && field === 'name') g.name = 'Фин. Подушка';
+      saveAll();
+      if (field !== 'name') { renderGoals(); updateAllocSummary(); updateLifetimeBalance(); }
+    }
+    function removeGoal(id) {
+      const g = (goals[planMode]||[]).find(x => String(x.id) === String(id));
+      if (g && g.pinned) return alert('Цель «Фин. Подушка» закреплена');
+      goals[planMode] = goals[planMode].filter(x => String(x.id) !== String(id));
+      saveAll(); renderGoals(); updateAllocSummary(); fillJournalGoalSelect();
+    }
+    document.getElementById('addGoal').addEventListener('click', () => {
+      goals[planMode].push({ id: nextGoalId++, name: 'Новая цель', target: 1000, current: 0, monthly: 0, deadline: '' });
+      saveAll(); renderGoals(); updateAllocSummary(); fillJournalGoalSelect();
+    });
+
+    function updateAllocSummary() {
+      const list = goals[planMode] || [];
+      const used = list.reduce((s,g) => s + (g.monthly||0), 0);
+      const available = getAvailableForMode();
+      const free = available - used;
+      const summary = document.getElementById('allocSummary');
+      if (list.length === 0) { summary.classList.add('hidden'); return; }
+      summary.classList.remove('hidden');
+      document.getElementById('allocUsed').textContent = format(used);
+      document.getElementById('allocFree').textContent = format(Math.max(0, free));
+      document.getElementById('allocFree').className = free >= 0 ? 'font-bold text-emerald-600 dark:text-emerald-400' : 'font-bold text-rose-500';
+      const pct = available > 0 ? Math.min(100, Math.round((used/available)*100)) : 0;
+      document.getElementById('allocBar').style.width = pct + '%';
+    }
+
+    // Auto-distribute
+    document.getElementById('autoDistributeBtn').addEventListener('click', () => {
+      const available = getAvailableForMode();
+      if (available <= 0) return alert('Нет доступных сбережений. Сначала введите зарплаты на вкладке «Вычисление».');
+      const list = goals[planMode] || [];
+      if (list.length === 0) return alert('Добавьте хотя бы одну цель');
+
+      const today = new Date();
+      // Score: higher urgency = higher priority
+      const scored = list.map(g => {
+        const remaining = Math.max(0, (g.target||0) - (g.current||0));
+        let urgency = 1;
+        if (g.deadline) {
+          const months = monthsBetween(today, g.deadline);
+          urgency = months > 0 ? (remaining / months) : remaining * 2;
+        } else if (remaining > 0) urgency = remaining * 0.1;
+        if (g.pinned) urgency *= 1.5; // priority for cushion
+        return { g, remaining, urgency };
+      }).filter(x => x.remaining > 0);
+
+      if (scored.length === 0) return alert('Все цели уже достигнуты!');
+
+      const totalUrgency = scored.reduce((s,x) => s + x.urgency, 0);
+      let left = available;
+
+      // Reset monthly first
+      list.forEach(g => { g.monthly = 0; });
+
+      scored.forEach((x, i) => {
+        const isLast = i === scored.length - 1;
+        let share = isLast ? left : Math.round((x.urgency / totalUrgency) * available);
+        share = Math.min(share, x.remaining, left);
+        x.g.monthly = Math.max(0, share);
+        left -= share;
+      });
+
+      saveAll();
+      renderGoals();
+      updateAllocSummary();
+      alert(`Распределено ${format(available - left)} по ${scored.length} цел${scored.length===1?'и':'ям'}`);
+    });
+
+    // Journal
+    function fillJournalGoalSelect() {
+      const sel = document.getElementById('journalGoal');
+      const all = getAllGoalsFlat();
+      sel.innerHTML = all.map(g => `<option value="${g.id}">${g.name}${g.pinned?' ★':''}</option>`).join('');
+    }
+
+    document.getElementById('addJournalBtn').addEventListener('click', () => {
+      const goalId = document.getElementById('journalGoal').value;
+      const amount = parseFloat(document.getElementById('journalAmount').value) || 0;
+      const date = document.getElementById('journalDate').value;
+      const note = document.getElementById('journalNote').value.trim();
+      if (!goalId || amount <= 0) return alert('Укажите цель и сумму больше 0');
+      if (!date) return alert('Укажите дату');
+
+      // Find goal in any mode
+      let goal = null;
+      for (const mode of ['joint','igor','irochka']) {
+        goal = (goals[mode]||[]).find(g => String(g.id) === String(goalId));
+        if (goal) break;
+      }
+      if (!goal) return alert('Цель не найдена');
+
+      journal.unshift({
+        id: nextJournalId++,
+        goalId: goal.id,
+        goalName: goal.name,
+        amount,
+        date,
+        note,
+        createdAt: new Date().toISOString()
+      });
+      goal.current = (goal.current || 0) + amount;
+      saveAll();
+
+      document.getElementById('journalAmount').value = '';
+      document.getElementById('journalNote').value = '';
+      renderGoals();
+      updateLifetimeBalance();
+      updateAllocSummary();
+      alert(`Записано: +${format(amount)} → ${goal.name}`);
+    });
+
+    // ========== HISTORY PAGE ==========
+    function renderHistoryPage() {
+      // Months
+      const mList = document.getElementById('monthHistoryList');
+      const mEmpty = document.getElementById('monthHistoryEmpty');
+      if (monthHistory.length === 0) {
+        mList.innerHTML = ''; mEmpty.classList.remove('hidden');
+      } else {
+        mEmpty.classList.add('hidden');
+        mList.innerHTML = monthHistory.map((h, idx) => `
+          <div class="rounded-2xl border border-slate-200 dark:border-slate-600 p-4 fade-in">
+            <div class="flex justify-between items-start gap-2 mb-2">
+              <div class="font-bold text-base capitalize">${formatMonthLabel(h.month)}</div>
+              <button onclick="deleteMonth(${idx})" class="text-slate-400 hover:text-rose-500 text-xs">Удалить</button>
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-sm">
+              <div><div class="text-xs text-slate-400">Доход</div><div class="font-semibold">${format(h.totalIncome)}</div></div>
+              <div><div class="text-xs text-slate-400">Расходы</div><div class="font-semibold text-rose-500">${format(h.totalExpenses)}</div></div>
+              <div><div class="text-xs text-slate-400">Сбережения</div><div class="font-semibold text-emerald-600">${format(h.totalSavings)}</div></div>
+            </div>
+            <div class="text-xs text-slate-400 mt-2">Игорь ${format(h.mySalary)} · Ирочка ${format(h.herSalary)}</div>
+          </div>
+        `).join('');
+      }
+
+      // Journal
+      const jList = document.getElementById('journalList');
+      const jEmpty = document.getElementById('journalEmpty');
+      if (journal.length === 0) {
+        jList.innerHTML = ''; jEmpty.classList.remove('hidden');
+      } else {
+        jEmpty.classList.add('hidden');
+        jList.innerHTML = journal.map((j, idx) => `
+          <div class="flex items-center gap-3 py-3 px-3 rounded-xl bg-slate-50 dark:bg-slate-900/40 fade-in">
+            <div class="flex-1 min-w-0">
+              <div class="font-semibold text-sm truncate">${j.goalName}</div>
+              <div class="text-xs text-slate-400">${j.date}${j.note ? ' · ' + j.note : ''}</div>
+            </div>
+            <div class="font-bold text-teal-600 dark:text-teal-400 whitespace-nowrap">+${format(j.amount)}</div>
+            <button onclick="deleteJournal(${idx})" class="p-1 text-slate-400 hover:text-rose-500">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
+          </div>
+        `).join('');
+      }
+    }
+
+    function deleteMonth(idx) {
+      if (!confirm('Удалить этот месяц из истории?')) return;
+      monthHistory.splice(idx, 1);
+      saveAll();
+      renderHistoryPage();
+    }
+    function deleteJournal(idx) {
+      if (!confirm('Удалить эту запись? Сумма будет вычтена из цели.')) return;
+      const j = journal[idx];
+      if (j) {
+        for (const mode of ['joint','igor','irochka']) {
+          const g = (goals[mode]||[]).find(x => String(x.id) === String(j.goalId));
+          if (g) { g.current = Math.max(0, (g.current||0) - (j.amount||0)); break; }
+        }
+        journal.splice(idx, 1);
+        saveAll();
+        renderHistoryPage();
+        updateLifetimeBalance();
+      }
+    }
+
+    // Init
+    renderCategories();
+    calculate();
+    fillJournalGoalSelect();
+    updateLifetimeBalance();
+  </script>
+</body>
+</html>
